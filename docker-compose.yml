@@ -1,0 +1,66 @@
+services:
+  # ─── TimescaleDB (PostgreSQL with time-series extension) ─────────
+  timescaledb:
+    image: timescale/timescaledb:2.18.0-pg16
+    container_name: fleet-timescaledb
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fleet
+      POSTGRES_PASSWORD: fleet_secret
+      POSTGRES_DB: fleet_energy
+    ports:
+      - '5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - fleet-network
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - work_mem=16MB
+      - -c
+      - max_wal_size=1GB
+      - -c
+      - effective_cache_size=512MB
+      - -c
+      - max_connections=100
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U fleet -d fleet_energy']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─── NestJS Application ─────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fleet-ingestion-engine
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    environment:
+      DB_HOST: timescaledb
+      DB_PORT: 5432
+      DB_USERNAME: fleet
+      DB_PASSWORD: fleet_secret
+      DB_DATABASE: fleet_energy
+      APP_PORT: 3000
+      NODE_ENV: development
+      BUFFER_FLUSH_SIZE: 500
+      BUFFER_FLUSH_INTERVAL_MS: 5000
+    ports:
+      - '3000:3000'
+    networks:
+      - fleet-network
+
+networks:
+  fleet-network:
+    driver: bridge
+
+volumes:
+  pgdata:
+    driver: local
